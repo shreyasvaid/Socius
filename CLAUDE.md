@@ -4,7 +4,7 @@ Context and working rules for AI assistants (Claude Code, Claude app projects) w
 
 ## What this is
 
-Socius is a cross-platform (iOS + Android) fitness accountability app for small groups: couples, families, friends, roommates. The group's admin sets a period (any whole number of days) and a target N, the same for everyone. Each check-in earns a point, up to N. When the period ends (midnight in the group's time zone), the member with the fewest points does the punishment the group agreed on; nobody loses if everyone reaches N. No money is ever handled.
+Socius is a cross-platform (web, iOS and Android) fitness accountability app for small groups: couples, families, friends, roommates. The group's admin sets a period (any whole number of days) and a target N, the same for everyone. Each check-in earns a point, up to N. When the period ends (midnight in the group's time zone), the member with the fewest points does the punishment the group agreed on; nobody loses if everyone reaches N. No money is ever handled.
 
 It is also a portfolio project for a new-grad SWE job search, so engineering quality is visible on purpose: specs, ADRs, tests, CI, typed API contract.
 
@@ -19,30 +19,30 @@ Done:
 - [x] Design doc, split into PRD (`docs/product-requirements.md`) and HLD (`docs/high-level-design.md`)
 - [x] Spec and ADR templates (`docs/specs/0000-template.md`, `docs/adr/0000-template.md`)
 - [x] Game engine design, reviewed and accepted (`docs/designs/game-engine.md`); revised for group periods by ADR-0011
-- [x] ADRs 0001–0011 (`docs/adr/`)
+- [x] ADRs 0001–0011 (`docs/adr/`); 0012 (Neon for Postgres and auth) and 0013 (web target) proposed
 - [x] Part B, Stage 8: PRD, HLD, README, CLAUDE.md and templates updated to link the game engine design
 - [x] Part A, Stage 1: scaffold, CI and branch protection (items 1–11; spec `docs/specs/0002-repo-scaffold.md`). Changes reach `main` only through PRs with a green `ci` check, squash-merged.
 - [x] Part A, Stage 2: domain module (items 12–19): period math and scoring as pure functions, with property, example and purity tests
 
 Next, in order (item numbers refer to the design's Detailed Implementation Plan):
-1. Part A, Stages 3–7: database, API, close job, tests, generated client (items 20–47). Stage 3 needs a Postgres host chosen first.
-2. Wire auth end-to-end (Supabase Auth → JWT verified by FastAPI → `GET /v1/me` from the app on a real iPhone dev build). That's the Phase 0 exit criterion; it needs the Expo scaffold (item 48) early.
-3. First v0.1 feature spec: `docs/specs/0001-groups-and-invites.md` (groups, invites, removing and re-adding members, 8-member cap). The four-week trial (design G1) depends on it.
-4. Part B, Stage 9: mobile app (items 48–52).
+1. Part A, Stages 3–7: database, API, close job, tests, generated client (items 20–47). Postgres runs on Neon (ADR-0012).
+2. Wire auth end-to-end (Neon Auth → JWT verified by FastAPI → `GET /v1/me`) on the web build, iPhone Safari and a real iPhone dev build. That's the Phase 0 exit criterion and the spike that decides ADR-0012; it needs the Expo scaffold (item 48) early.
+3. Implement spec 0001 (`docs/specs/0001-groups-and-invites.md`, agreed): groups, invites, removing and re-adding members, 8-member cap. The four-week trial (design G1) depends on it.
+4. Part B, Stage 9: the app for web, iOS and Android (items 48–52).
 
 Update this checklist as work lands.
 
 ## Stack (decided)
 
-- Mobile: React Native + Expo, TypeScript (strict), Expo Router, TanStack Query
+- App: React Native + Expo, TypeScript (strict), Expo Router, TanStack Query; built for web, iOS and Android (ADR-0013). Web is tested first; the trial runs on phones because web has no notifications in v0.1
 - API: Python 3.14, FastAPI, Pydantic v2, SQLAlchemy 2.x, Alembic
-- DB: PostgreSQL 17 (needed for `transaction_timeout`). Auth: Supabase Auth (proposed, ADR-0004). Storage: S3-compatible
-- Hosting: Render free web service kept awake by an uptime ping; Postgres hosted separately (Render's free Postgres expires). Run one uvicorn worker.
-- Push: Expo Push. Jobs: APScheduler inside the API process (every 5 min) plus close on read; idempotent
+- DB: PostgreSQL 17+ on Neon (needed for `transaction_timeout`). Auth: Neon Auth, managed Better Auth (proposed, ADR-0012). Storage: S3-compatible, undecided
+- Hosting: Render free web service kept awake by an uptime ping; Postgres on Neon (Render's free Postgres expires); web build on a free static host. Run one uvicorn worker.
+- Push: Expo Push (iOS and Android). Jobs: APScheduler inside the API process (every 5 min) plus close on read; idempotent
 - API client: openapi-typescript + openapi-fetch; TanStack Query hooks written by hand around one key factory
 - Tooling: pnpm, uv, `just` (single entry point), ruff, pyright (strict), pytest + Hypothesis, Schemathesis, ESLint, Prettier, Jest + RNTL, Maestro (later)
 - DB access: synchronous SQLAlchemy with psycopg 3
-- CI: GitHub Actions. Builds: EAS → TestFlight / Android APK
+- CI: GitHub Actions. Builds: EAS → TestFlight / Android APK; static web export
 
 ## Key product rules (don't silently change these)
 

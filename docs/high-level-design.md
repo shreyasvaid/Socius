@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Draft v0.2 |
 | **Authors** | Shreyas Vaid |
-| **Last updated** | 2026-11-11 |
+| **Last updated** | 2026-12-12 |
 | **Audience** | Contributors |
 
 > How Socius is built. What it does and why lives in the [product requirements](product-requirements.md) (PRD); requirement IDs (`FR-10`, and goals and questions such as `G1` and `Q5`) refer to that document; the engine design numbers its own goals G1–G7, so this document always says "engine design G1" for those. The game engine (scoring, periods, the close job, its data model and API) is designed in detail in [`designs/game-engine.md`](designs/game-engine.md); this document links to it instead of restating it. Significant decisions get an ADR in [`adr/`](adr/); feature-level detail goes in a spec in `specs/`. When implementation proves part of this wrong, update the doc in the same PR.
@@ -22,11 +22,11 @@ This document covers the system as a whole: architecture, tech stack, time handl
 ```mermaid
 flowchart LR
   subgraph Client
-    M["Mobile app<br/>React Native + Expo + TS"]
+    M["App: web, iOS, Android<br/>React Native + Expo + TS"]
   end
   subgraph Managed
-    AUTH["Auth provider<br/>(Supabase Auth)"]
-    PG[("PostgreSQL")]
+    AUTH["Neon Auth<br/>(Managed Better Auth)"]
+    PG[("PostgreSQL (Neon)")]
     OBJ[("Object storage<br/>proof photos")]
     PUSH["Expo Push Service"]
   end
@@ -51,7 +51,7 @@ The game engine's own components (the close function, its two triggers, monitori
 
 Key properties:
 
-- **The mobile app only talks to the FastAPI service** (plus auth and signed-URL uploads). It never queries the database directly. All business rules live in one place.
+- **The app (web and mobile) only talks to the FastAPI service** (plus auth and signed-URL uploads). It never queries the database directly. All business rules live in one place.
 - **Typed contract:** FastAPI emits an OpenAPI schema → `packages/api-client` generates TypeScript types (openapi-typescript) and a typed fetch client (openapi-fetch). CI fails if the generated client is stale, and Schemathesis checks the API against its schema.
 - **Domain core is pure Python** (scoring, period math, calorie math), with no I/O and no clock access, so it can be property-tested on its own. The API and the scheduled job are thin layers around it.
 - **Time:** all timestamps stored in UTC. Each group has a time zone and admin-set periods of whole days that end at midnight in that zone; a check-in counts in the period open when the server receives it. Details: [Time model](designs/game-engine.md#time-model).
@@ -60,24 +60,24 @@ Key properties:
 
 | Layer | Choice | Main alternative | Rationale |
 |---|---|---|---|
-| Mobile | React Native + Expo (TypeScript), Expo Router | Swift/SwiftUI | Cross-platform is a hard requirement; one codebase |
+| App | React Native + Expo (TypeScript), Expo Router; built for web, iOS and Android (ADR-0002, ADR-0013) | Swift/SwiftUI; a separate web app | One codebase for every platform; web needs no app store |
 | Client server-state | TanStack Query, hooks written by hand around one key factory | Redux | Mostly server state; caching/refetch with little boilerplate |
 | API client | openapi-typescript + openapi-fetch | hey-api, orval | Small generated output; requests visible in plain code ([D3](designs/game-engine.md#d3-options-decided-a)) |
 | API | Python, FastAPI, Pydantic v2 | Node/TS | Gives the backend real weight; auto OpenAPI |
 | ORM / migrations | SQLAlchemy 2.x (synchronous, psycopg 3) + Alembic | async SQLAlchemy, raw SQL | Typed models, versioned migrations; sync keeps the job and concurrency tests simple (D4) |
-| Database | PostgreSQL 17 | Firestore | Relational data: groups, members, check-ins, results. Version 17 for `transaction_timeout` |
-| Auth | Supabase Auth (JWT verified in FastAPI; proposed, ADR-0004) | Clerk / roll our own | Rolling our own is a time sink and a security risk |
-| Storage | Supabase Storage or Cloudflare R2 (S3 API) | DB blobs | Cheap, standard, signed URLs |
+| Database | PostgreSQL 17 or newer on Neon (ADR-0012) | Firestore | Relational data: groups, members, check-ins, results. Version 17 for `transaction_timeout` |
+| Auth | Neon Auth, managed Better Auth (JWT verified in FastAPI; proposed, ADR-0012) | Supabase Auth, Clerk, roll our own | Same vendor and project as the database; rolling our own is a time sink and a security risk |
+| Storage | Cloudflare R2 or another S3-compatible store (decided in the proof-photos spec) | DB blobs | Cheap, standard, signed URLs |
 | Jobs | APScheduler inside the API process, plus close on read; idempotent | host cron, external scheduler | One deployable service; results correct even if the scheduler sleeps ([D2](designs/game-engine.md#d2-options-decided-b-plus-close-on-read)) |
-| Push | Expo Push Notifications | FCM/APNs direct | One API, both platforms |
+| Push | Expo Push Notifications (iOS and Android; web has none in v0.1, ADR-0013) | FCM/APNs direct | One API, both platforms |
 | Monitoring | Error tracker (Sentry), uptime monitor, heartbeat monitor | none | A missed close must be noticed |
-| Hosting | Render free web service (API), kept awake by an uptime ping; Postgres hosted separately (Supabase or Neon) | Fly.io (no free tier for new organizations), Railway (trial, then $1/month credit), AWS | Least ops at no cost; Render's free Postgres expires after 30 days. [Details](designs/game-engine.md#the-close) |
+| Hosting | Render free web service (API), kept awake by an uptime ping; Postgres on Neon; web build on a free static host | Fly.io (no free tier for new organizations), Railway (trial, then $1/month credit), AWS | Least ops at no cost; Render's free Postgres expires after 30 days. [Details](designs/game-engine.md#the-close) |
 | Python tooling | uv, ruff, pyright (strict), pytest, Hypothesis, Schemathesis | pip/poetry, mypy | Fast, modern, strict |
 | JS tooling | pnpm workspaces, ESLint, Prettier, tsc, Jest + RNTL | npm/yarn | Workspaces for the monorepo |
 | Task runner | `just` (root `justfile`) | Make, Bazel, Nx, Turborepo | One command per task for humans and CI; sized to three packages |
 | E2E | Maestro (later) | Detox | Far simpler setup |
 | CI | GitHub Actions | — | Lint, types, tests, client-staleness check on every PR |
-| Builds | Expo cloud builds (EAS) → TestFlight / APK | local Xcode only | Reproducible builds |
+| Builds | Expo cloud builds (EAS) → TestFlight / APK; static web export | local Xcode only | Reproducible builds |
 
 Each row with a non-obvious choice has an ADR in [`adr/`](adr/).
 
@@ -189,7 +189,7 @@ All steps call `just` recipes, so CI and local runs are the same commands.
 
 ### 7.3 Environments
 
-- `local`: Docker Compose Postgres + API; Expo dev client.
+- `local`: Docker Compose Postgres + API; Expo web and the Expo dev client. A Neon branch can stand in for Docker when testing against the real host.
 - `staging`: deployed on merge to `main`; TestFlight/internal builds point here. `FAKE_NOW` may be set here to test the close; startup refuses it in production. A free tier covers one always-on service, so staging is started when needed rather than always on.
 - `prod`: once there are real users beyond the test group.
 
@@ -221,7 +221,7 @@ See [`adr/`](adr/). Each ADR is one decision with its options and consequences; 
 ```
 socius/
 ├── apps/
-│   └── mobile/                 # Expo app (TypeScript)
+│   └── mobile/                 # Expo app (TypeScript): web, iOS, Android
 ├── services/
 │   └── api/                    # FastAPI service
 │       ├── src/socius_api/

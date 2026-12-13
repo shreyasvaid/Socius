@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Draft v0.1 |
 | **Authors** | Shreyas Vaid |
-| **Last updated** | 2026-11-11 |
+| **Last updated** | 2026-12-12 |
 | **Audience** | Contributors |
 
 > What Socius does and why. How it is built lives in the [high-level design](high-level-design.md). The game rules (scoring, periods, excusals, membership) are defined once, in the [game engine design](designs/game-engine.md#decided-rules); this document summarizes and links to them. Significant decisions get an ADR in `docs/adr/`; feature-level detail goes in a spec in `docs/specs/`. When implementation proves part of this wrong, update the doc in the same PR.
@@ -13,7 +13,7 @@
 
 ## 1. Overview
 
-Socius is a cross-platform (iOS + Android) fitness accountability app for small groups of people who already know each other: couples, families, friends, roommates. The group's admin sets a period (a week, a month, any whole number of days) and a target (for example, 4 workouts), the same for everyone, and each member checks in whenever they train. When the period ends, at midnight in the group's time zone, the member with the fewest check-ins takes the punishment the group agreed on: buying dinner, doing a chore, whatever the group decides. If everyone hits the target, nobody loses.
+Socius is a cross-platform (web, iOS and Android) fitness accountability app for small groups of people who already know each other: couples, families, friends, roommates. The group's admin sets a period (a week, a month, any whole number of days) and a target (for example, 4 workouts), the same for everyone, and each member checks in whenever they train. When the period ends, at midnight in the group's time zone, the member with the fewest check-ins takes the punishment the group agreed on: buying dinner, doing a chore, whatever the group decides. If everyone hits the target, nobody loses.
 
 The product bet is that **social stakes among people you live with or see every week** keep people training more reliably than streaks, badges, or anonymous leaderboards.
 
@@ -41,7 +41,7 @@ Group accountability is a crowded space (e.g., Pact, Forfeit, DealUp, Repple). S
 - G2. Scoring is fair because everyone has the same target N ([rules](designs/game-engine.md#decided-rules)).
 - G3. A loser is determined automatically at the end of each period and announced to the group.
 - G4. Body and health data stay private to the individual.
-- G5. Works on iOS and Android from a single codebase.
+- G5. Works on web, iOS and Android from a single codebase ([ADR-0013](adr/0013-web-target.md)). Notifications are iOS and Android only in v0.1.
 - G6. Built to production engineering standards: written specs, automated tests, CI, and a typed API contract.
 
 ### 2.2 Non-goals
@@ -241,7 +241,7 @@ Retention: proof photos deleted after 30 days (Q9). Account deletion hard-delete
 | Phase | Scope | Exit criteria |
 |---|---|---|
 | **0: Foundation** | Design doc, ADRs, monorepo scaffold, CI, local dev env, auth wired end-to-end | "Hello authenticated user" on a real iPhone via dev build; CI green |
-| **v0.1: The game** | Profiles (min), groups, invites, periods and target, check-ins (+ optional photos), admin excusals, scoring, close, results, push ([engine design](designs/game-engine.md)), account deletion | Test group uses it for at least four closed 7-day periods |
+| **v0.1: The game** | Profiles (min), groups, invites, periods and target, check-ins (+ optional photos), admin excusals, scoring, close, results, push ([engine design](designs/game-engine.md)), account deletion, web build (no notifications) | Test group uses it for at least four closed 7-day periods |
 | **v0.2: Targets** | Full profile, calorie/macro targets with guardrails, manual food logging, target advisor | Targets validated against reference calculators |
 | **v0.3: Photo logging** | Photo → editable macro estimate via vision model | Estimates always user-confirmed |
 | **v0.4: Plans** | Rule-based per-user workout plans fitted to the group's target | Plans generated for every goal × target combination in tests |

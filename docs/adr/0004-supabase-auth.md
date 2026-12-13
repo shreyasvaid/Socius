@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Superseded |
 | **Date** | 2026-11-11 |
 | **Deciders** | Shreyas Vaid |
 | **Supersedes** | — |
-| **Superseded by** | — |
+| **Superseded by** | [ADR-0012](0012-neon-postgres-and-auth.md) |
 
 ## Context
 Users sign in with email and Sign in with Apple (PRD FR-1). Writing authentication is a time sink and a security risk.

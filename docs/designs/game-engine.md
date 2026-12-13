@@ -1,7 +1,7 @@
 # Socius Game Engine and Engineering Foundation
 
 *   **Author:** Shreyas Vaid
-*   **Status:** Accepted (revised 2026-11-11 by [ADR-0011](../adr/0011-group-periods.md))
+*   **Status:** Accepted (revised 2026-11-11 by [ADR-0011](../adr/0011-group-periods.md); hosting, auth and the web target updated 2026-12-12 for the proposed [ADR-0012](../adr/0012-neon-postgres-and-auth.md) and [ADR-0013](../adr/0013-web-target.md))
 *   **Date:** 2026-11-11
 *   **Review:** the first version (fixed weeks, a global Monday cutoff) was reviewed by fresh-context reviewers for scope, comprehension, design, cross-document consistency and technical viability. This revision replaces its time model with group periods and drops skip tokens; the close, testing and tooling designs carry over. The revision was then reviewed again by a fresh-context reviewer for errors, consistency and logic holes, and its findings resolved (2026-11-11). A dedicated implementation-readiness review of the plan has not been run.
 
@@ -9,7 +9,7 @@
 
 ## Overview
 
-Socius is an iOS and Android app for small groups who already know each other: couples, roommates, friends, families. The group's admin sets a period (a whole number of days, such as a week or a month) and a target N. Each member checks in whenever they work out. When the period ends, the member with the fewest check-ins does the punishment the group agreed on. No money is involved, and everything is on the honor system.
+Socius is an app (web, iOS and Android) for small groups who already know each other: couples, roommates, friends, families. The group's admin sets a period (a whole number of days, such as a week or a month) and a target N. Each member checks in whenever they work out. When the period ends, the member with the fewest check-ins does the punishment the group agreed on. No money is involved, and everything is on the honor system.
 
 This document designs two things:
 
@@ -176,8 +176,8 @@ These are the game rules in force. Every other section refers here instead of re
 
 ```mermaid
 flowchart LR
-  subgraph Phone
-    APP["Mobile app<br/>Expo + TypeScript<br/>generated API client"]
+  subgraph Client["Web or phone"]
+    APP["App (web, iOS, Android)<br/>Expo + TypeScript<br/>generated API client"]
   end
   subgraph Server["API process"]
     API["FastAPI service<br/>REST /v1<br/>(also closes on read)"]
@@ -185,8 +185,8 @@ flowchart LR
     CLOSE["close_periods<br/>(+ sends outbox)"]
     DOM["domain/<br/>pure scoring + period math<br/>(no I/O, no clock)"]
   end
-  AUTH["Supabase Auth"]
-  PG[("PostgreSQL")]
+  AUTH["Neon Auth"]
+  PG[("PostgreSQL (Neon)")]
   PUSH["Expo Push"]
   UP["Uptime monitor"]
   HB["Heartbeat monitor"]
@@ -207,7 +207,7 @@ flowchart LR
   API -- "errors" --> ERR
 ```
 
-*   **Mobile app.** Sends check-ins and admin actions, and shows live and final scores and each group's deadline in the member's local time. It talks only to the API and to Supabase Auth, never to the database. It does no period math: the API returns each period's start and end.
+*   **App.** One Expo codebase built for web, iOS and Android (ADR-0013). Sends check-ins and admin actions, and shows live and final scores and each group's deadline in the member's local time. It talks only to the API and to Neon Auth, never to the database. It does no period math: the API returns each period's start and end.
 *   **API.** Validates every request, checks permissions, and stores facts: check-ins, excusals, settings changes. It computes *live* scores by calling the same pure scoring function the close uses. A request for a period that has ended but isn't closed triggers the close inline.
 *   **`domain/` module.** Pure Python functions with no database, network or clock access: `score_period`, eligibility, period boundaries and the loser rule. Everything that decides who loses lives here, so it can be property-tested on its own.
 *   **`close_periods`.** After each period's end, it computes and saves the result, opens the next period, then sends any unsent notifications. It is safe to run any number of times. It is started by the in-process scheduler, and also called for a single period by the API's close on read.
@@ -362,7 +362,7 @@ The two triggers:
 
 **Keeping the API awake.** Free hosting puts idle processes to sleep, and a sleeping process runs no scheduled jobs. The uptime monitor keeps it awake, and close on read covers the gaps. Current free options (checked 2026-11-11; re-check before deploying):
 
-*   **Render** has a free web-service tier: services sleep after 15 minutes without inbound traffic, and a workspace gets 750 instance hours a month, enough for one always-on service but not a second one such as staging. Its documentation doesn't address keep-alive pings, and warns that unusual traffic patterns on free services may lead to suspension. Render's free Postgres expires after 30 days, so the database must be hosted elsewhere (for example Supabase or Neon).
+*   **Render** has a free web-service tier: services sleep after 15 minutes without inbound traffic, and a workspace gets 750 instance hours a month, enough for one always-on service but not a second one such as staging. Its documentation doesn't address keep-alive pings, and warns that unusual traffic patterns on free services may lead to suspension. Render's free Postgres expires after 30 days, so the database is hosted on Neon (ADR-0012).
 *   **Fly.io** has no free tier for new organizations; monthly bills under $5 are waived, which requires a card on file.
 *   **Railway** offers a 30-day trial, then $1 of credit a month, which doesn't keep a service running all month.
 
@@ -386,7 +386,7 @@ The plan is Render's free tier with the uptime ping. The fallback is a small alw
 *   **Repo.** A pnpm workspace with `apps/mobile` and `packages/api-client`, and a uv project at `services/api`. A root `justfile` has one recipe per task (full list in plan item 4). CI installs `just` and calls the same recipes.
 *   **Contract (D3, decided).**
     *   `just gen-client` exports the OpenAPI schema from FastAPI without starting a server. It then runs `openapi-typescript` to write `packages/api-client/src/schema.d.ts`.
-    *   The package exports a typed `openapi-fetch` client that attaches the Supabase JWT to every request and turns problem-detail errors into one typed error.
+    *   The package exports a typed `openapi-fetch` client that attaches a fresh Neon Auth JWT to every request (tokens last 15 minutes, so it asks the auth client for one each time) and turns problem-detail errors into one typed error.
     *   TanStack Query hooks are written by hand in `apps/mobile/src/api/`. Wrong cache keys and missed invalidations are the main drift risk for hand-written hooks, so one key-factory module keeps them in one place.
     *   CI regenerates the client and fails if anything differs from what's committed.
     *   Separately, Schemathesis generates requests from the schema against a test instance of the API. It fails if responses, status codes or content types don't match the schema, so every route declares its error responses (one `Problem` model under `application/problem+json`).
@@ -634,7 +634,7 @@ The goal is not a coverage percentage. Every invariant below has a named test of
     *   Nothing is deployed yet, so there is no data to migrate. The first Alembic migration creates the schema in this document.
     *   A change to the scoring rules increments `scoring_version`. Results already saved are never recomputed.
 *   **Cost.**
-    *   Everything runs on free tiers: one API service (Render), managed Postgres hosted separately (Render's free Postgres expires after 30 days), Supabase Auth, Expo Push, an error tracker, an uptime monitor and a heartbeat monitor. A free tier covers one always-on service, so there is no always-on staging environment for free.
+    *   Everything runs on free tiers: one API service (Render), Postgres and Neon Auth on one Neon project (Render's free Postgres expires after 30 days), a static host for the web build, Expo Push, an error tracker, an uptime monitor and a heartbeat monitor. A free tier covers one always-on service, so there is no always-on staging environment for free.
     *   Moving to a paid plan needs the author's approval.
 
 --------------------------------------------------------------------------------
@@ -646,7 +646,7 @@ The goal is not a coverage percentage. Every invariant below has a named test of
 | The host suspends or sleeps the free service despite the keep-alive ping | Notifications late; results still correct (close on read) | Render free tier with one service; fallback to a small always-on machine with the author's approval | Heartbeat failure signal; overdue count |
 | One process carries web traffic and the close | A slow close delays requests, or a crash stops both | The close is short (one transaction per period); close on read covers scheduler gaps | Error tracker; heartbeat |
 | Free-tier Postgres pauses, expires or loses data | Closed results can't be rebuilt without facts | Don't use Render's free Postgres (expires after 30 days); choose a host with backups; export regularly | Host notifications; failed close runs |
-| A free Supabase project pauses after inactivity | Nobody can sign in until it is resumed | Verify Supabase's current pause policy; keep the project active or move to a paid plan with the author's approval | Error tracker (401 spike); Supabase email |
+| Neon outage, or the free plan's compute allowance runs out | Nobody can sign in, and the API can't reach the database | One vendor to watch; the free compute scales to zero when idle, so usage stays low; move to a paid plan with the author's approval | Error tracker (401 and 5xx spike); heartbeat failure; Neon usage page |
 | Expo Push outage | Results notifications late or lost | Outbox keeps unsent rows; delivery is at least once | Outbox rows with no `sent_at` |
 | Members in other zones misjudge the deadline | A member thinks they have until their own midnight and misses the deadline | The app shows each group's deadline in the member's local time, with a countdown | Group feedback |
 | Daylight-saving changes | A period ends an hour earlier or later than someone expected | Boundaries are midnights in the group's zone, computed with `zoneinfo`; invariant 8 covers DST | Property tests |
@@ -741,14 +741,15 @@ Each stage is one or more small PRs with green CI, and each stage depends on the
 *   **Type / Scope:** Documented environment variables.
 *   **Proposed Changes:**
     *   **Database:** `DATABASE_URL` (application role), `MIGRATION_DATABASE_URL` (migration role, used by `just migrate`), `DB_POOL_SIZE`.
-    *   **Auth:** `SUPABASE_URL`, `SUPABASE_JWKS_URL` (`<SUPABASE_URL>/auth/v1/.well-known/jwks.json`), `SUPABASE_JWT_ISSUER` (`<SUPABASE_URL>/auth/v1`), `SUPABASE_JWT_AUDIENCE`. See ADR-0004.
+    *   **Auth:** `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL` (`<NEON_AUTH_BASE_URL>/.well-known/jwks.json`), and `NEON_AUTH_JWT_ISSUER` and `NEON_AUTH_JWT_AUDIENCE`, both the origin of the auth URL. See ADR-0012.
+    *   **CORS:** `CORS_ALLOWED_ORIGINS`, the web app's origins (ADR-0013).
     *   **Monitoring:** `SENTRY_DSN`, `CRON_HEARTBEAT_URL`, plus the monitor's failure URL, `CRON_HEARTBEAT_FAIL_URL`.
     *   **Push:** `EXPO_ACCESS_TOKEN`, needed only if Expo's enhanced push security is turned on.
     *   **Jobs:** `SCHEDULER_ENABLED`, which defaults to `true` and is set to `false` in tests.
     *   **Environment:**
         *   `APP_ENV` (`local`, `test`, `staging` or `production`).
         *   `FAKE_NOW`, an ISO timestamp used only in staging. Startup fails if it is set while `APP_ENV=production`.
-    *   **Mobile app:** `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`.
+    *   **App:** `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_NEON_AUTH_URL`.
 
 #### 7. `docker-compose.yml` (Create)
 
@@ -787,7 +788,7 @@ Each stage is one or more small PRs with green CI, and each stage depends on the
     *   **Runtime dependencies:**
         *   fastapi, uvicorn[standard], pydantic v2, pydantic-settings
         *   sqlalchemy 2.x, alembic, psycopg[binary] 3.x
-        *   pyjwt[crypto] for verifying Supabase JWTs
+        *   pyjwt[crypto] for verifying Neon Auth JWTs (EdDSA)
         *   apscheduler 3.x (the stable line; 4.0 is still pre-release). It ships no type information, so it is used from one small wrapper module (`jobs/scheduler.py`) with a narrow pyright suppression.
         *   tzdata, so time zone math and validation work on slim Docker images without system zone data
         *   sentry-sdk, httpx
@@ -929,7 +930,7 @@ Each stage is one or more small PRs with green CI, and each stage depends on the
 *   **Type / Scope:** Engine and session factory.
 *   **Proposed Changes:**
     *   **Engine:** synchronous (D4). One `Engine` from `create_engine(DATABASE_URL)` with psycopg 3, and a `sessionmaker`.
-    *   **Timeouts:** set on the database role, not the connection string (see "Close protection"), because connection poolers such as Supabase's ignore per-connection startup options. If the host's URL is a transaction-mode pooler, psycopg 3 also needs `prepare_threshold=None`; record which mode the host uses in ADR-0004.
+    *   **Timeouts:** set on the database role, not the connection string (see "Close protection"), because connection poolers such as Neon's PgBouncer ignore per-connection startup options. If `DATABASE_URL` is Neon's pooled URL (transaction mode), psycopg 3 also needs `prepare_threshold=None`; record which URL the API uses in ADR-0012. Migrations use the direct URL.
     *   **Pool:** size `DB_POOL_SIZE` (default 5), with an overflow of 5, to fit free-tier connection limits. `pool_pre_ping=True` discards connections the database closed. `pool_timeout=5` seconds; a request that can't get a connection in time gets 503 instead of queuing for 30 seconds.
     *   **Sessions:** a session-per-request dependency for FastAPI, and the same factory for the scheduler.
     *   **Route handlers:** plain `def` functions, which FastAPI runs in its thread pool.
@@ -974,11 +975,11 @@ Each stage is one or more small PRs with green CI, and each stage depends on the
 *   **Type / Scope:** Authentication dependency.
 *   **Proposed Changes:**
     *   **Verification:**
-        *   Verifies the Supabase JWT with PyJWT's `PyJWKClient` against the project's JWKS, allowing algorithms `ES256` and `RS256`, and checks signature, issuer, audience and expiry. The JWKS is cached for at most 10 minutes, as Supabase recommends.
+        *   Verifies the Neon Auth JWT with PyJWT's `PyJWKClient` against the project's JWKS, allowing only `EdDSA`, and checks signature, issuer, audience and expiry. Issuer and audience are both the origin of the auth URL. The JWKS is cached for at most 10 minutes, and refetched once when a token's `kid` isn't in the cache.
         *   Maps the token's `sub` to a `users` row, creating it on first sight.
         *   Returns `CurrentUser`.
     *   **Errors:** a missing or invalid token gives 401 `unauthenticated`.
-    *   **Before accepting ADR-0004:** confirm in the Supabase dashboard that the project uses asymmetric signing keys. The JWKS endpoint returns no keys for a project still on the legacy shared secret.
+    *   **Before accepting ADR-0012:** the spike in that ADR passes on web, iPhone Safari and an iPhone dev build.
 
 #### 28. `services/api/src/socius_api/errors.py` (Create)
 
@@ -1053,7 +1054,7 @@ Each stage is one or more small PRs with green CI, and each stage depends on the
 
 *   **Type / Scope:** Endpoints.
 *   **Proposed Changes:**
-    *   `GET /v1/me`, which a signed-in phone calls to confirm the whole sign-in path works. This is the Phase 0 exit check.
+    *   `GET /v1/me`, which a signed-in client (the web build or a phone) calls to confirm the whole sign-in path works. This is the Phase 0 exit check.
     *   `POST /v1/push-tokens`, which upserts by token and updates `tz_name`.
 
 #### 34. `services/api/src/socius_api/api/routers/health.py` (Create)
@@ -1068,6 +1069,7 @@ Each stage is one or more small PRs with green CI, and each stage depends on the
     *   **`create_app(settings, clock) -> FastAPI`:**
         *   Built with `separate_input_output_schemas=False`, so Pydantic v2 doesn't create duplicate `-Input`/`-Output` type names in the schema.
         *   Mounts the API routers under `/v1` and the health router at the root (`/healthz`), and installs the problem handler.
+        *   Adds CORS middleware allowing only `CORS_ALLOWED_ORIGINS`, for the web build (ADR-0013).
     *   **Sentry:** initialized if a DSN is set.
     *   **Workers:** the server runs with one uvicorn worker, so one scheduler runs (see "The close").
     *   **Scheduler:** when `SCHEDULER_ENABLED` is set, a lifespan hook starts it and stops it on shutdown.
@@ -1218,16 +1220,17 @@ Each stage is one or more small PRs with green CI, and each stage depends on the
 
 When this design changes, the same PR updates those summaries.
 
-### Part B, Stage 9: Mobile app
+### Part B, Stage 9: App (web, iOS, Android)
 
-These screens are useful only once spec 0001 (groups and invites) is built.
+These screens are useful only once spec 0001 (groups and invites) is built. One codebase builds for web, iOS and Android (ADR-0013); web is built and tested first, and every screen must also work on iOS.
 
 #### 48. `apps/mobile/` Expo app scaffold (Create)
 
 *   **Type / Scope:** Expo app, created with the current `create-expo-app` TypeScript template, then trimmed.
 *   **Proposed Changes:**
     *   **Files:** `package.json`, `app.json`, `tsconfig.json` (strict), `jest.config.js` (jest-expo preset). It uses the root ESLint and Prettier configs from item 45; if this item is pulled forward ahead of item 45, it creates them.
-    *   **Libraries:** Expo Router, TanStack Query and the Supabase JS client.
+    *   **Libraries:** Expo Router, TanStack Query and Neon Auth's client SDK.
+    *   **Web:** Expo Router's web output as a static export; `just` gains recipes to run and build it.
     *   **SDK:** the Expo SDK version is pinned exactly in `apps/mobile/package.json` (see ADR-0002).
 
 #### 49. `apps/mobile/src/api/queryKeys.ts`, `apps/mobile/src/api/hooks.ts` (Create)
@@ -1279,7 +1282,7 @@ These screens are useful only once spec 0001 (groups and invites) is built.
 *   **Integration:**
     *   **Local:** CUJs 3 and 4 as domain example tests (item 18); CUJs 1, 2 and 5 as API and close tests on Docker Postgres with the fake clock (items 41–42).
     *   **Staging:**
-        1.  On a real iPhone dev build, check in and see the live leaderboard and the deadline in local time.
+        1.  On the web build and on a real iPhone dev build, check in and see the live leaderboard and the deadline in local time.
         2.  Restart the API with `FAKE_NOW` past the period's end, with the scheduler disabled.
         3.  Open the period and see it closed on read, and the next period opened.
         4.  Staging isn't always on (see Non-Functional Requirements, Cost), so these steps run against a staging service started for the test.

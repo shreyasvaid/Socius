@@ -6,7 +6,7 @@
 
 ## What it is
 
-Socius is a cross-platform mobile app for small groups who already know each other. The group's admin sets a period (a week, a month, any number of days) and a workout target. Each check-in earns a point up to that target, and when the period ends the member with the fewest points does the punishment the group agreed on. If everyone hits the target, nobody loses.
+Socius is a cross-platform app (web, iOS and Android) for small groups who already know each other. The group's admin sets a period (a week, a month, any number of days) and a workout target. Each check-in earns a point up to that target, and when the period ends the member with the fewest points does the punishment the group agreed on. If everyone hits the target, nobody loses.
 
 - One shared target and deadline; everyone trains on their own schedule
 - One check-in counts in every group you're in
@@ -19,9 +19,9 @@ Socius is a cross-platform mobile app for small groups who already know each oth
 
 | Layer | Tech |
 |---|---|
-| Mobile | React Native · Expo · TypeScript |
+| App | React Native · Expo · TypeScript (web, iOS, Android) |
 | API | Python · FastAPI · SQLAlchemy · Alembic |
-| Data | PostgreSQL · S3-compatible storage |
+| Data | PostgreSQL (Neon) · Neon Auth · S3-compatible storage |
 | Quality | pytest · Hypothesis · Schemathesis · Jest · GitHub Actions |
 | Tooling | pnpm · uv · just |
 
